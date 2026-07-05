@@ -1,0 +1,150 @@
+spring:
+  application:
+    name: politics
+  # 启用虚拟线程 (Java 21+)
+  threads:
+    virtual:
+      enabled: true
+
+  # PostgreSQL数据库配置
+  datasource:
+      url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:politics}
+      username: ${POSTGRES_USER:postgres}
+      password: ${POSTGRES_PASSWORD:123456}
+      driver-class-name: org.postgresql.Driver
+
+  # 每次启动时初始化数据库 Schema
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:init.sql
+
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 50MB  # 支持知识库上传（材料限制在业务层检查）
+      max-request-size: 50MB
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    virtual-host: /politics
+    username: guest
+    password: guest
+    listener:
+      simple:
+        concurrency: 5
+        max-concurrency: 10
+        acknowledge-mode: manual
+        prefetch: 1
+
+  # spring ai
+  ai:
+    openai:
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      api-key: ${API_KEY}
+      chat:
+        options:
+          model: ${AI_MODEL:qwen3.7-plus}
+          temperature: 0.2
+      # Embedding模型配置 - 使用text-embedding-v3
+      embedding:
+        options:
+          model: text-embedding-v3
+    # 禁用自动重试机制，让异常立即返回
+    retry:
+      max-attempts: 1  # 不重试，失败立即返回
+      on-client-errors: false
+
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1024  # text-embedding-v3实际生成的向量维度
+        initialize-schema: false # 已由 spring.sql.init 统一管理，init.sql 包含 vector_store 建表语句
+        remove-existing-vector-store-table: false  # 保留现有表和数据
+
+app:
+  chat:
+    memory:
+      # 模型最大上下文窗口（token 数），超此值的 70% 时异步压缩
+      max-context-tokens: ${APP_CHAT_MEMORY_MAX_CONTEXT_TOKENS:1000000}
+      # 上下文使用率触发阈值
+      compress-threshold: ${APP_CHAT_MEMORY_COMPRESS_THRESHOLD:0.7}
+      # 压缩用的轻量快速模型
+      compress-model: ${APP_CHAT_MEMORY_COMPRESS_MODEL:deepseek-v4-flash}
+  discovery:
+    # 联网搜索后端: DUCKDUCKGO(免费,默认) / SEARXNG(自部署,中文更佳)
+    backend: ${APP_DISCOVERY_SEARCH_BACKEND:DUCKDUCKGO}
+    # SearXNG 自部署地址（backend=SEARXNG 时使用）
+    searxng-base-url: ${APP_DISCOVERY_SEARXNG_URL:http://localhost:8088}
+    # Brave Search API Key（暂未实现，预留）
+    brave-api-key: ${APP_DISCOVERY_BRAVE_API_KEY:}
+    # 关联发现 Agent 最大搜索轮数
+    max-rounds: ${APP_DISCOVERY_MAX_ROUNDS:3}
+    # 每轮搜索结果数
+    results-per-round: ${APP_DISCOVERY_RESULTS_PER_ROUND:5}
+    # Searcher 模型（规划搜索策略，需要推理能力）
+    searcher-model: ${APP_DISCOVERY_SEARCHER_MODEL:qwen3.7-plus}
+    # Critic 模型（评判搜索结果，快速廉价即可）
+    critic-model: ${APP_DISCOVERY_CRITIC_MODEL:deepseek-v4-flash}
+  debate:
+    # Thinker 模型（需要深度推理能力）
+    thinker-model: ${APP_DEBATE_THINKER_MODEL:qwen-plus}
+    # Synthesizer 模型（汇总分析，快速廉价即可）
+    synthesizer-model: ${APP_DEBATE_SYNTHESIZER_MODEL:deepseek-v4-flash}
+    # 最大并行 Thinker 数，防止 API 并发超限
+    max-parallel-thinkers: ${APP_DEBATE_MAX_PARALLEL:6}
+    # 是否启用交叉审阅（Phase 2）
+    enable-cross-review: ${APP_DEBATE_CROSS_REVIEW:false}
+    # Thinker 推理温度（需要发散思维）
+    thinker-temperature: ${APP_DEBATE_THINKER_TEMPERATURE:0.6}
+  ai:
+    # 结构化输出重试次数（用于 BeanOutputConverter 解析失败时的业务层重试）
+    structured-max-attempts: ${APP_AI_STRUCTURED_MAX_ATTEMPTS:2}
+    # 重试时是否将上次错误原因注入提示词，帮助模型定向修复输出
+    structured-include-last-error: ${APP_AI_STRUCTURED_INCLUDE_LAST_ERROR:true}
+    rag:
+      rewrite:
+        enabled: ${APP_AI_RAG_REWRITE_ENABLED:true}
+      search:
+        short-query-length: ${APP_AI_RAG_SHORT_QUERY_LENGTH:4}
+        topk-short: ${APP_AI_RAG_TOPK_SHORT:20}
+        topk-medium: ${APP_AI_RAG_TOPK_MEDIUM:12}
+        topk-long: ${APP_AI_RAG_TOPK_LONG:8}
+        min-score-short: ${APP_AI_RAG_MIN_SCORE_SHORT:0.18}
+        min-score-default: ${APP_AI_RAG_MIN_SCORE_DEFAULT:0.28}
+  material:
+    upload-dir: ${java.io.tmpdir}/ai-interview/material
+    allowed-types:
+      - application/pdf
+      - application/msword
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - text/plain
+
+  # 语义分块配置
+  splitter:
+    # ONNX 模型文件路径（bge-small-zh-v1.5，外部路径避免打包 90MB 进 jar）
+    model-path: ${APP_SPLITTER_MODEL_PATH:${user.home}/models/bge-small-zh-v1.5/model_quantized.onnx}
+    # Tokenizer 配置文件路径
+    tokenizer-path: ${APP_SPLITTER_TOKENIZER_PATH:${user.home}/models/bge-small-zh-v1.5/tokenizer.json}
+    # 语义转折点判定阈值（0-1），低于此值的相邻句子判定为切割点
+    similarity-threshold: ${APP_SPLITTER_SIMILARITY_THRESHOLD:0.63}
+    # 每个 chunk 最少包含的句子数（防止过度切割）
+    min-chunk-sentences: ${APP_SPLITTER_MIN_CHUNK_SENTENCES:3}
+    # 每个 chunk 最多包含的句子数（硬上限）
+    max-chunk-sentences: ${APP_SPLITTER_MAX_CHUNK_SENTENCES:15}
+    # 每个 chunk 最大字符数（安全上限，text-embedding-v3 约 8192 token）
+    max-chunk-chars: ${APP_SPLITTER_MAX_CHUNK_CHARS:2000}
+    # 是否启用关键词提取
+    enable-keyword-extraction: ${APP_SPLITTER_ENABLE_KEYWORD_EXTRACTION:true}
+    # 每个 chunk 提取的关键词数量
+    keyword-top-n: ${APP_SPLITTER_KEYWORD_TOP_N:5}
+
+  # RustFS (S3兼容) 存储配置
+  storage:
+    endpoint: ${APP_STORAGE_ENDPOINT:http://localhost:9000}
+    access-key: ${APP_STORAGE_ACCESS_KEY:wr45VXJZhCxc6FAWz0YR}
+    secret-key: ${APP_STORAGE_SECRET_KEY:GtKxV57WJkpw4CvASPBzTy2DYElLnRqh8dIXQa0m}
+    bucket: ${APP_STORAGE_BUCKET:interview-guide}
+    region: ${APP_STORAGE_REGION:us-east-1}

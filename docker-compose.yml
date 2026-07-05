@@ -1,0 +1,83 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL 带有 pgvector 插件
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: politics-postgres
+    restart: always
+    environment:
+      POSTGRES_DB: politics
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. RabbitMQ 带有管理界面
+  rabbitmq:
+    image: rabbitmq:3.8-management
+    container_name: politics-rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_VHOST: /politics # 自动创建配置中需要的虚拟主机
+    ports:
+      - "5672:5672"   # 业务通信端口
+      - "15672:15672" # Web管理界面端口
+    volumes:
+      - mq_data:/var/lib/rabbitmq
+
+  # 3. MinIO (替代 RustFS，提供完全兼容的 S3 API)
+  minio:
+    image: minio/minio
+    container_name: politics-minio
+    restart: always
+    environment:
+      MINIO_ROOT_USER: wr45VXJZhCxc6FAWz0YR # 对应配置中的 access-key
+      MINIO_ROOT_PASSWORD: GtKxV57WJkpw4CvASPBzTy2DYElLnRqh8dIXQa0m # 对应 secret-key
+    ports:
+      - "9000:9000" # API 端口
+      - "9001:9001" # Web 控制台端口
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+
+  # 4. 自动创建 MinIO Bucket (interview-guide)
+  minio-init:
+    image: minio/mc
+    container_name: politics-minio-init
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 5;
+      /usr/bin/mc config host add myminio http://minio:9000 wr45VXJZhCxc6FAWz0YR GtKxV57WJkpw4CvASPBzTy2DYElLnRqh8dIXQa0m;
+      /usr/bin/mc mb myminio/interview-guide;
+      /usr/bin/mc anonymous set public myminio/interview-guide;
+      exit 0;
+      "
+
+#  # 5. SearXNG 搜索引擎 (可选，根据你的 discovery 配置)
+#  searxng:
+#    image: searxng/searxng
+#    container_name: politics-searxng
+#    restart: always
+#    ports:
+#      - "8088:8080" # 映射到你配置的 8088 端口
+#    volumes:
+#      - ./searxng:/etc/searxng:rw
+#    environment:
+#      - SEARXNG_BASE_URL=http://localhost:8088/
+
+volumes:
+  pg_data:
+  mq_data:
+  minio_data:
