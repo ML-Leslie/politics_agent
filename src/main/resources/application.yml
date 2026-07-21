@@ -71,6 +71,10 @@ app:
       max-context-tokens: ${APP_CHAT_MEMORY_MAX_CONTEXT_TOKENS:1000000}
       # 上下文使用率触发阈值
       compress-threshold: ${APP_CHAT_MEMORY_COMPRESS_THRESHOLD:0.7}
+      # 短期记忆滑动窗口上限（消息条数）
+      max-messages: ${APP_CHAT_MEMORY_MAX_MESSAGES:15}
+      # 提前压缩缓冲区（消息数距 max-messages 此值时提前触发压缩）
+      compress-buffer: ${APP_CHAT_MEMORY_COMPRESS_BUFFER:4}
       # 压缩用的轻量快速模型
       compress-model: ${APP_CHAT_MEMORY_COMPRESS_MODEL:deepseek-v4-flash}
   discovery:
@@ -90,7 +94,7 @@ app:
     critic-model: ${APP_DISCOVERY_CRITIC_MODEL:deepseek-v4-flash}
   debate:
     # Thinker 模型（需要深度推理能力）
-    thinker-model: ${APP_DEBATE_THINKER_MODEL:qwen-plus}
+    thinker-model: ${APP_DEBATE_THINKER_MODEL:qwen3.7-plus}
     # Synthesizer 模型（汇总分析，快速廉价即可）
     synthesizer-model: ${APP_DEBATE_SYNTHESIZER_MODEL:deepseek-v4-flash}
     # 最大并行 Thinker 数，防止 API 并发超限
@@ -121,6 +125,7 @@ app:
       - application/msword
       - application/vnd.openxmlformats-officedocument.wordprocessingml.document
       - text/plain
+      - text/markdown
 
   # 语义分块配置
   splitter:

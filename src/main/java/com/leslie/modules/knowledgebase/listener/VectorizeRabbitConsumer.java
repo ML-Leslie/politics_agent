@@ -83,7 +83,7 @@ public class VectorizeRabbitConsumer extends AbstractRabbitMQConsumer<VectorizeP
             knowledgeBaseRepository.findById(kbId).ifPresent(kb -> {
                 kb.setVectorStatus(status);
                 kb.setVectorError(error);
-                knowledgeBaseRepository.save(kb);
+                knowledgeBaseRepository.updateById(kb);
                 log.debug("向量化状态已更新: kbId={}, status={}", kbId, status);
             });
         } catch (Exception e) {

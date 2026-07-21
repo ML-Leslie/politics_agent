@@ -58,10 +58,15 @@ services:
       - minio
     entrypoint: >
       /bin/sh -c "
-      sleep 5;
-      /usr/bin/mc config host add myminio http://minio:9000 wr45VXJZhCxc6FAWz0YR GtKxV57WJkpw4CvASPBzTy2DYElLnRqh8dIXQa0m;
-      /usr/bin/mc mb myminio/interview-guide;
+      # 等待 MinIO API 就绪（最多 30 秒）
+      until /usr/bin/mc alias set myminio http://minio:9000 wr45VXJZhCxc6FAWz0YR GtKxV57WJkpw4CvASPBzTy2DYElLnRqh8dIXQa0m 2>/dev/null; do
+        echo '等待 MinIO 启动...';
+        sleep 3;
+      done;
+      echo 'MinIO 已就绪，开始创建 Bucket...';
+      /usr/bin/mc mb --ignore-existing myminio/interview-guide;
       /usr/bin/mc anonymous set public myminio/interview-guide;
+      echo 'Bucket interview-guide 初始化完成';
       exit 0;
       "
 

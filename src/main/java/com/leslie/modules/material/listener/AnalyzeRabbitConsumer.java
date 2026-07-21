@@ -104,7 +104,7 @@ public class AnalyzeRabbitConsumer extends AbstractRabbitMQConsumer<AnalyzeTaskP
             materialRepository.findById(materialId).ifPresentOrElse(material -> {
                 material.setAnalyzeStatus(status);
                 material.setAnalyzeError(error);
-                materialRepository.save(material);
+                materialRepository.updateById(material);
                 log.debug("分析状态已更新: materialId={}, status={}", materialId, status);
             }, () -> log.warn("更新分析状态时材料不存在: materialId={}, status={}", materialId, status));
         } catch (Exception e) {

@@ -48,6 +48,11 @@ public class MyRabbitMQConfig {
         return new Queue(RabbitMQConstants.RAG_ANALYZE_QUEUE, true);
     }
 
+    @Bean
+    public Binding ragBinding(Queue ragQueue, DirectExchange ragExchange) {
+        return BindingBuilder.bind(ragQueue).to(ragExchange).with(RabbitMQConstants.RAG_ROUTING_KEY);
+    }
+
     /**
      * 声明绑定关系：将队列绑定到交换机，并指定路由键
      */

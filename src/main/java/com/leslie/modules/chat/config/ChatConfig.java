@@ -12,9 +12,9 @@ import org.springframework.context.annotation.Configuration;
 public class ChatConfig {
 
     @Bean
-    public ChatMemory chatMemory() {
+    public ChatMemory chatMemory(ChatMemoryProperties props) {
         return MessageWindowChatMemory.builder()
-                .maxMessages(20) // 足够大，由 token 阈值控制压缩时机
+                .maxMessages(props.maxMessages())
                 .build();
     }
 }

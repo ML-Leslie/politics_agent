@@ -65,7 +65,7 @@ public class VectorizeRabbitProducer extends AbstractRabbitMQProducer<VectorizeP
             if (error != null) {
                 kb.setVectorError(error.length() > 500 ? error.substring(0, 500) : error);
             }
-            kbRepository.save(kb);
+            kbRepository.updateById(kb);
         }, () -> log.warn("更新分析状态时材料不存在: kbId={}, status={}", kbId, status));
     }
 }

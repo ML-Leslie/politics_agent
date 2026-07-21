@@ -29,7 +29,6 @@ import java.util.UUID;
 @Slf4j
 public class ChatAgentService {
 
-    private final ChatClient.Builder chatClientBuilder;
     private final HybridSearchTool searchTool;
     private final DiscoveryAgentTool discoveryAgentTool;
     private final DebateAgentTool debateAgentTool;
@@ -39,6 +38,8 @@ public class ChatAgentService {
     private final ChatMemoryProperties memoryProps;
     private final MessagePersistenceService persistenceService;
     private final String systemPrompt;
+
+    private final ChatClient chatClient;
 
     public ChatAgentService(ChatClient.Builder chatClientBuilder,
                             HybridSearchTool searchTool,
@@ -50,7 +51,6 @@ public class ChatAgentService {
                             ChatMemoryProperties memoryProps,
                             MessagePersistenceService persistenceService,
                             @Value("classpath:prompts/orchestrator-system.st") Resource systemPromptResource) throws IOException {
-        this.chatClientBuilder = chatClientBuilder;
         this.searchTool = searchTool;
         this.discoveryAgentTool = discoveryAgentTool;
         this.debateAgentTool = debateAgentTool;
@@ -60,6 +60,12 @@ public class ChatAgentService {
         this.memoryProps = memoryProps;
         this.persistenceService = persistenceService;
         this.systemPrompt = systemPromptResource.getContentAsString(StandardCharsets.UTF_8);
+        // 一次性构建 ChatClient，避免每次请求重复叠加 advisor 导致消息重复
+        this.chatClient = chatClientBuilder
+                .defaultAdvisors(
+                        MessageChatMemoryAdvisor.builder(chatMemory).build()
+                )
+                .build();
     }
 
     /**
@@ -85,12 +91,7 @@ public class ChatAgentService {
         // 估算窗口 token 用量，达到阈值时异步触发压缩
         checkAndTriggerCompress(cid);
 
-        // 构建 ChatClient（带短期记忆 advisor）
-        var chatClient = chatClientBuilder
-                .defaultAdvisors(
-                        MessageChatMemoryAdvisor.builder(chatMemory).build()
-                )
-                .build();
+        // 使用预构建的 ChatClient（advisor 在构造器中一次性设置，避免重复叠加）
         var promptSpec = chatClient.prompt()
                 .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, cid));
 
@@ -109,6 +110,14 @@ public class ChatAgentService {
             log.info("聊天模式: 无 RAG 对话, cid={}, question={}", cid, question);
         }
 
+        // 打印完整提示词（调试用）
+//        log.info("=== 完整提示词 DEBUG ===");
+//        log.info("[System] {}", fullSystemPrompt);
+//        log.info("[ChatMemory 历史消息] {} 条", chatMemory.get(cid).size());
+//        chatMemory.get(cid).forEach(msg -> log.info("  - [{}] {}", msg.getMessageType(), msg.getText()));
+//        log.info("[Current User] {}", question);
+//        log.info("=== DEBUG END ===");
+
         // 持久化用户消息（在流式开始前）
         persistenceService.saveUserMessage(cid, question);
 
@@ -126,22 +135,36 @@ public class ChatAgentService {
     }
 
     /**
-     * 检查窗口 token 用量，达到阈值时异步触发压缩
+     * 检查窗口用量，满足以下任一条件时异步触发压缩：
+     * <ul>
+     * <li>DB 估算 token ≥ maxContextTokens * compressThreshold</li>
+     * <li>ChatMemory 消息数 ≥ maxMessages - compressBuffer（避免窗口滑动丢消息）</li>
+     * </ul>
      */
     private void checkAndTriggerCompress(String conversationId) {
         int estimatedTokens = estimateTokens(conversationId);
-        int threshold = (int) (memoryProps.maxContextTokens() * memoryProps.compressThreshold());
+        int tokenThreshold = (int) (memoryProps.maxContextTokens() * memoryProps.compressThreshold());
+        int msgCount = chatMemory.get(conversationId).size();
+        int windowThreshold = memoryProps.maxMessages() - memoryProps.compressBuffer();
 
-        log.debug("会话 {} 窗口估算 token={}, 阈值={}", conversationId, estimatedTokens, threshold);
+        log.info("会话 {} token={}, msgCount={}, token阈值={}, 窗口阈值={}",
+                conversationId, estimatedTokens, msgCount, tokenThreshold, windowThreshold);
 
-        if (estimatedTokens >= threshold) {
-            log.info("会话 {} token={} ≥ {}，触发异步压缩", conversationId, estimatedTokens, threshold);
+        boolean tokenTrigger = estimatedTokens >= tokenThreshold;
+        boolean windowTrigger = msgCount >= windowThreshold;
+
+        if (tokenTrigger || windowTrigger) {
+            String reason = tokenTrigger ? "token超阈值" : "消息数接近窗口上限";
+            log.info("会话 {} 触发异步压缩: {} (token={}, msgCount={})", conversationId, reason, estimatedTokens, msgCount);
             compressProducer.sendCompressTask(conversationId);
         }
     }
 
     /**
-     * 粗略估算 token 用量：中文约 2 字符/token
+     * 估算窗口 token 用量：从 ChatMemory 统计消息总字符数
+     * <p>
+     * 中文约 2 字符/token。直接用 ChatMemory 估算更准确，
+     * 因为窗口能反映实际注入提示词的消息量（压缩后旧消息被长期记忆替代）。
      */
     private int estimateTokens(String conversationId) {
         var messages = chatMemory.get(conversationId);
